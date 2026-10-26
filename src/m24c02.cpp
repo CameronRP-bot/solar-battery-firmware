@@ -7,6 +7,7 @@
 static const PcbVersion COMPATIBLE_VERSIONS[] = {
     {0, 2, 0},
     {0, 3, 0}, // HDC2080 temperature/humidity sensor instead of AHT20.
+    {0, 3, 1},
 };
 
 bool M24C02::begin() {
