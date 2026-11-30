@@ -43,6 +43,9 @@ uint32_t lastChargerWDTSeconds = 0;
 uint32_t lastProtectionUpdateSeconds = (uint32_t)0 - 6; // Fire on the first loop iteration.
 uint32_t lastStatusLogSeconds = 0;
 uint32_t lastReconfigureSeconds = 0;
+#ifdef HEARTBEAT_BEEP_SECONDS
+uint32_t lastHeartbeatSeconds = 0;
+#endif
 bool sleepModeEnabled = false;
 uint32_t lastInputSourceTime = 0;
 volatile bool chargerInterrupted = false;
@@ -332,6 +335,15 @@ void loop() {
             charger.enable();
         }
     }
+
+#ifdef HEARTBEAT_BEEP_SECONDS
+    // Test builds only (pio run -e heartbeat): beep regularly in every mode so it can be heard that the ATtiny is
+    // still running, e.g. when lowering and raising the supply to look for brown-out lock-ups.
+    if (seconds - lastHeartbeatSeconds >= HEARTBEAT_BEEP_SECONDS) {
+        lastHeartbeatSeconds = seconds;
+        buzzer_beep();
+    }
+#endif
 
     // Run the main logic depending on what mode the battery is in.
     if (sleepModeEnabled) {
