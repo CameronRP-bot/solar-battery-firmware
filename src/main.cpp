@@ -218,8 +218,8 @@ void setup() {
     waitUntilNextBeep();
     buzzer_beep();
 
-    // ========= Find the BQ76920 (cell balancer) =========
-    findCells();
+    // ========= Power up and find the BQ76920 (cell balancer) =========
+    powerUpBalancer();
     waitUntilNextBeep();
     buzzer_beep();
 
@@ -610,22 +610,14 @@ void setupTempAndHumidityCheck(bool balancerOptional) {
     }
 }
 
-void findCells() {
-    // For the initial power up we need to enable the charger before we can find the balancer and the cells.
-    // This is because the individual cell protection disables output until a voltage is applied.
-    // Because we don't want to charge the cells a lot we reduce the charge current output to 50mA.
-    // So we will enable the charger at 50mA and then find the balancer and cells. This can take a couple of seconds.
-
-    // First lets see if we can already find the cells and balancer.
-    bool balancerFound = balancer.begin();
-    bool cellsFound = balancerFound && balancer.properCellPopulation();
-    if (cellsFound) {
-        // Cells (and balancer) are already available so we don't need to power up the charger and can just exit.
-        return;
-    }
-
-    // Set the charger to a reduced charging current of 50mA (lowest current supported from chip) and power it up for 2
-    // seconds.
+void powerUpBalancer() {
+    // The cells are assumed to be fitted correctly: with the charger running, missing and flat cells can't be told
+    // apart reliably, so the cells themselves aren't checked here.
+    //
+    // The charger is turned on at the minimum current on every boot before talking to the BQ76920. For a completely
+    // flat pack the per-cell protection (BQ29700) has disconnected the cells, so the pack (and the BQ76920, which runs
+    // from it) only has power while the charger is running. The charger is left running when we leave here: if it
+    // were turned off again the pack would collapse, the BQ76920 would lose power and the cells would never charge.
     charger.minimumCharging();
     digitalWrite(PIN_CE_N, LOW); // Enable charger
     delay(1000);
@@ -634,23 +626,23 @@ void findCells() {
     delay(1000);
     waitUntilNextBeep();
     buzzer_beep();
-    digitalWrite(PIN_CE_N, HIGH);
-    charger.maximumCharging();
 
+    // The BQ76920 starts in ship mode when it first gets power, so it needs the boot pulse on TS1 before it will answer
+    // on I2C. With the charger running the pack is held up even if the cells are flat, so it should answer within a few
+    // tries. If it still doesn't, give up: without it there is no cell-level monitoring, so it isn't safe to carry on.
+    bool balancerFound = balancer.begin();
+    for (uint8_t i = 0; i < 3 && !balancerFound; i++) {
+        wakeUpBalancer();
+        balancerFound = balancer.begin();
+        wdt_reset();
+    }
     if (!balancerFound) {
-        if (balancer.begin()) {
-            logCode(LOG_MAIN_BQ76920_NOT_FOUND);
-            restart(ERROR_MISSING_BQ76920);
-        }
+        logCode(LOG_MAIN_BQ76920_NOT_FOUND);
+        restart(ERROR_MISSING_BQ76920);
     }
+    logCode(LOG_MAIN_BQ76920_FOUND);
 
-    if (balancer.properCellPopulation()) {
-        logCode(LOG_MAIN_CELL_POP_FAIL);
-        restart(ERROR_MISSING_CELLS);
-    }
-
-    if (!charger.vbatPresent()) {
-        logCode(LOG_MAIN_CELL_POP_FAIL);
-        restart(ERROR_MISSING_CELLS);
-    }
+    // Back to the normal charge current. The BQ25798 limits the current itself (pre-charge) while the cells are below
+    // its pre-charge threshold.
+    charger.maximumCharging();
 }
