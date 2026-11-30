@@ -67,6 +67,12 @@ void waitUntilNextBeep() {
     wdt_reset();
 }
 
+// Fuse values written by install.sh / the README programming steps.
+// WDTCFG: watchdog on from reset, 2 s period (same as set in setup()). BODCFG: brown-out at 2.6 V, on while running,
+// sampled at 1 kHz while asleep.
+#define FUSE_WDTCFG_EXPECTED 0x09
+#define FUSE_BODCFG_EXPECTED 0x46
+
 void setup() {
     // ======== Setup WDT ========
     wdt_reset();
@@ -138,6 +144,16 @@ void setup() {
 
     // ======= Setup I2C ========
     Wire.begin();
+
+    // ======= Check fuses ========
+    // The watchdog and brown-out fuses aren't part of the firmware image and have to be written when programming
+    // (see install.sh / README). Without them the ATtiny can hang after a slow brown-out (e.g. a flat pack) and never
+    // recover. Fail loudly so a battery programmed without the fuse step is caught on the bench.
+    if (FUSE.WDTCFG != FUSE_WDTCFG_EXPECTED || FUSE.BODCFG != FUSE_BODCFG_EXPECTED) {
+        uint8_t fuses[] = {FUSE.WDTCFG, FUSE.BODCFG};
+        logCodeBytes(LOG_MAIN_FUSES_NOT_SET, fuses, 2);
+        restart(ERROR_FUSES_NOT_SET);
+    }
 
     // ======= Setup EEPROM ========
     if (!eeprom.begin()) {
